@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kettle — Job Queue Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0c0f14;
+    --surface: #14171e;
+    --card: #1a1e28;
+    --border: #252a36;
+    --text: #e4e7ed;
+    --text-dim: #8b91a0;
+    --primary: #f59e0b;
+    --primary-dim: #d97706;
+    --green: #22c55e;
+    --red: #ef4444;
+    --blue: #3b82f6;
+    --cyan: #06b6d4;
+    --yellow: #f59e0b;
+    --font: 'Inter', -apple-system, sans-serif;
+    --mono: 'JetBrains Mono', monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: var(--font); background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  .header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  .logo-icon {
+    width: 32px;
+    height: 32px;
+    background: linear-gradient(135deg, var(--primary), var(--primary-dim));
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+  }
+
+  .actions { display: flex; gap: 8px; }
+
+  .btn {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn:hover { border-color: var(--primary); background: var(--surface); }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #000; font-weight: 600; }
+  .btn-primary:hover { background: var(--primary-dim); }
+
+  .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .stat-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    text-align: center;
+  }
+  .stat-card .value { font-size: 28px; font-weight: 700; font-family: var(--mono); }
+  .stat-card .label { font-size: 12px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; }
+  .stat-card.pending .value { color: var(--yellow); }
+  .stat-card.running .value { color: var(--blue); }
+  .stat-card.completed .value { color: var(--green); }
+  .stat-card.failed .value { color: var(--red); }
+  .stat-card.dead .value { color: var(--text-dim); }
+
+  .section { margin-bottom: 24px; }
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .section-title { font-size: 16px; font-weight: 600; }
+
+  .jobs-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .jobs-table th {
+    background: var(--surface);
+    padding: 10px 14px;
+    text-align: left;
+    font-size: 12px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 500;
+    border-bottom: 1px solid var(--border);
+  }
+  .jobs-table td {
+    padding: 10px 14px;
+    font-size: 13px;
+    border-bottom: 1px solid var(--border);
+  }
+  .jobs-table tr:last-child td { border-bottom: none; }
+  .jobs-table tr:hover { background: rgba(255,255,255,0.02); }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .badge-pending { background: rgba(245,158,11,0.15); color: var(--yellow); border: 1px solid rgba(245,158,11,0.25); }
+  .badge-running { background: rgba(59,130,246,0.15); color: var(--blue); border: 1px solid rgba(59,130,246,0.25); }
+  .badge-completed { background: rgba(34,197,94,0.15); color: var(--green); border: 1px solid rgba(34,197,94,0.25); }
+  .badge-failed { background: rgba(239,68,68,0.15); color: var(--red); border: 1px solid rgba(239,68,68,0.25); }
+  .badge-dead { background: rgba(139,145,160,0.15); color: var(--text-dim); border: 1px solid rgba(139,145,160,0.25); }
+
+  .queue-tag {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--cyan);
+    background: rgba(6,182,212,0.1);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  .id-col { font-family: var(--mono); font-size: 12px; color: var(--text-dim); }
+  .error-col { color: var(--red); font-size: 12px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .enqueue-form {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    display: grid;
+    grid-template-columns: 1fr 2fr auto auto auto;
+    gap: 10px;
+    align-items: end;
+    margin-bottom: 24px;
+  }
+
+  .form-group label {
+    display: block;
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-bottom: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .form-group input, .form-group select {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+  }
+  .form-group input:focus, .form-group select:focus {
+    outline: none;
+    border-color: var(--primary);
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-dim);
+  }
+  .empty-state .icon { font-size: 40px; margin-bottom: 12px; }
+  .empty-state p { font-size: 14px; }
+
+  .refresh-indicator {
+    font-size: 12px;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pulse {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.6);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    max-width: 500px;
+    width: 90%;
+  }
+  .modal h3 { margin-bottom: 16px; }
+  .modal .form-group { margin-bottom: 12px; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+  @media (max-width: 768px) {
+    .enqueue-form { grid-template-columns: 1fr; }
+    .stats-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo">
+    <div class="logo-icon">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+        <path d="M2 17l10 5 10-5"/>
+        <path d="M2 12l10 5 10-5"/>
+      </svg>
+    </div>
+    Kettle
+  </div>
+  <div class="actions">
+    <div class="refresh-indicator"><div class="pulse"></div> <span id="lastUpdate">Live</span></div>
+    <button class="btn btn-primary" onclick="openEnqueue()">+ Enqueue Job</button>
+  </div>
+</div>
+
+<div class="container">
+  <div class="stats-grid" id="statsGrid"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <span class="section-title">Jobs</span>
+      <div class="actions">
+        <select id="filterQueue" class="btn" onchange="loadJobs()">
+          <option value="">All Queues</option>
+        </select>
+        <select id="filterStatus" class="btn" onchange="loadJobs()">
+          <option value="">All Statuses</option>
+          <option value="pending">Pending</option>
+          <option value="running">Running</option>
+          <option value="completed">Completed</option>
+          <option value="failed">Failed</option>
+          <option value="dead">Dead</option>
+        </select>
+        <button class="btn" onclick="loadAll()">Refresh</button>
+      </div>
+    </div>
+    <div id="jobsContainer"></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="enqueueModal">
+  <div class="modal">
+    <h3>Enqueue Job</h3>
+    <div class="form-group">
+      <label>Queue</label>
+      <input type="text" id="eqQueue" value="default" placeholder="default">
+    </div>
+    <div class="form-group">
+      <label>Payload (JSON)</label>
+      <input type="text" id="eqPayload" value='{"task": "example"}' placeholder='{"key": "value"}'>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div class="form-group">
+        <label>Priority</label>
+        <input type="number" id="eqPriority" value="0">
+      </div>
+      <div class="form-group">
+        <label>Max Retries</label>
+        <input type="number" id="eqRetries" value="3">
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeEnqueue()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitEnqueue()">Enqueue</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+
+async function loadStats() {
+  try {
+    const r = await fetch(`${API}/api/stats`);
+    const data = await r.json();
+    const t = data.totals;
+    document.getElementById('statsGrid').innerHTML = `
+      <div class="stat-card pending"><div class="value">${t.pending}</div><div class="label">Pending</div></div>
+      <div class="stat-card running"><div class="value">${t.running}</div><div class="label">Running</div></div>
+      <div class="stat-card completed"><div class="value">${t.completed}</div><div class="label">Completed</div></div>
+      <div class="stat-card failed"><div class="value">${t.failed}</div><div class="label">Failed</div></div>
+      <div class="stat-card dead"><div class="value">${t.dead}</div><div class="label">Dead</div></div>
+    `;
+
+    const sel = document.getElementById('filterQueue');
+    const current = sel.value;
+    sel.innerHTML = '<option value="">All Queues</option>';
+    data.queues.forEach(q => {
+      sel.innerHTML += `<option value="${q.name}" ${q.name===current?'selected':''}>${q.name}</option>`;
+    });
+  } catch(e) { console.error('Stats load failed:', e); }
+}
+
+async function loadJobs() {
+  const queue = document.getElementById('filterQueue').value;
+  const status = document.getElementById('filterStatus').value;
+  let url = `${API}/api/jobs?limit=50`;
+  if (queue) url += `&queue=${queue}`;
+  if (status) url += `&status=${status}`;
+
+  try {
+    const r = await fetch(url);
+    const data = await r.json();
+
+    if (data.jobs.length === 0) {
+      document.getElementById('jobsContainer').innerHTML = `
+        <div class="empty-state"><div class="icon">📭</div><p>No jobs found</p></div>`;
+      return;
+    }
+
+    let html = `<table class="jobs-table">
+      <thead><tr><th>ID</th><th>Queue</th><th>Status</th><th>Priority</th><th>Attempts</th><th>Error</th></tr></thead>
+      <tbody>`;
+    data.jobs.forEach(j => {
+      html += `<tr>
+        <td class="id-col">${j.id}</td>
+        <td><span class="queue-tag">${j.queue}</span></td>
+        <td><span class="badge badge-${j.status}">${j.status}</span></td>
+        <td>${j.priority}</td>
+        <td>${j.attempts}/${j.max_retries}</td>
+        <td class="error-col">${j.error || '—'}</td>
+      </tr>`;
+    });
+    html += '</tbody></table>';
+    document.getElementById('jobsContainer').innerHTML = html;
+  } catch(e) { console.error('Jobs load failed:', e); }
+}
+
+function loadAll() { loadStats(); loadJobs(); }
+
+function openEnqueue() { document.getElementById('enqueueModal').classList.add('active'); }
+function closeEnqueue() { document.getElementById('enqueueModal').classList.remove('active'); }
+
+async function submitEnqueue() {
+  const queue = document.getElementById('eqQueue').value || 'default';
+  const payload = document.getElementById('eqPayload').value || '{}';
+  const priority = parseInt(document.getElementById('eqPriority').value) || 0;
+  const max_retries = parseInt(document.getElementById('eqRetries').value) || 3;
+
+  let parsed;
+  try { parsed = JSON.parse(payload); } catch(e) { alert('Invalid JSON payload'); return; }
+
+  await fetch(`${API}/api/enqueue`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ queue, payload: parsed, priority, max_retries }),
+  });
+
+  closeEnqueue();
+  loadAll();
+}
+
+loadAll();
+setInterval(loadAll, 5000);
+</script>
+</body>
+</html>
